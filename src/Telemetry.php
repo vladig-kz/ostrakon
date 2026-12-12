@@ -16,6 +16,7 @@ declare(strict_types=1);
  *   bot_admin_granted    — the bot obtained the ban right (added as admin or promoted)
  *   bot_removed          — the bot was kicked/removed by a human
  *   bot_left             — the bot left on its own (a non-owner added it → refused)
+ *   bot_left_operator    — the hoster made the bot leave (button on the operator page)
  *   vote_created         — a vote was opened
  *   vote_banned_vote     — banned: the community reached the "for" threshold
  *   vote_declined_vote   — declined: the community reached the "against" threshold

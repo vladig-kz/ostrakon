@@ -34,9 +34,10 @@
         return '<tr><td colspan="' + colCount + '" class="has-text-centered has-text-grey py-5">' + esc(text) + '</td></tr>';
     }
 
-    function nameCell(username, id) {
-        var main = username ? '@' + esc(username) : esc(i18n.noUsername || '');
-        return '<strong>' + main + '</strong><br><span class="is-size-7 has-text-grey">id ' + esc(id) + '</span>';
+    function nameCell(username, name, id) {
+        var main = username ? '@' + esc(username) : (name ? esc(name) : esc(i18n.noUsername || ''));
+        var sub  = (username && name ? esc(name) + ' · ' : '') + 'id ' + esc(id);
+        return '<strong>' + main + '</strong><br><span class="is-size-7 has-text-grey">' + sub + '</span>';
     }
 
     function statusCell(st) {
@@ -69,8 +70,8 @@
         for (var i = 0; i < rows.length; i++) {
             var r = rows[i];
             html += '<tr>';
-            html += '<td>' + nameCell(r.target_username, r.target_id) + '</td>'; // the card's heading — no label
-            html += cell(1, nameCell(r.initiator_username, r.initiator_id));
+            html += '<td>' + nameCell(r.target_username, r.target_name, r.target_id) + '</td>'; // the card's heading — no label
+            html += cell(1, nameCell(r.initiator_username, r.initiator_name, r.initiator_id));
             html += cell(2, statusCell(r.status));
             html += cell(3, num(r.for_sum));
             html += cell(4, num(r.against_sum));

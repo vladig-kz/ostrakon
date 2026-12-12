@@ -31,6 +31,10 @@ final class ScoreManager
             return;
         }
 
+        // Before the quality filters: keep @username / stored name fresh on ANY message, so a member
+        // who only writes short messages still gets a changed name picked up.
+        GroupManager::ensureParticipant($chatId, $userId, $from);
+
         // Length filter: short messages (and text-less ones — stickers/media without a caption) don't count.
         $text   = (string) ($message['text'] ?? $message['caption'] ?? '');
         $minLen = (int) ($group['min_msg_length'] ?? 0);
@@ -50,8 +54,6 @@ final class ScoreManager
                 return;
             }
         }
-
-        GroupManager::ensureParticipant($chatId, $userId, $from['username'] ?? null);
 
         $date    = isset($message['date']) ? (int) $message['date'] : null;
         $replyTo = (int) ($message['reply_to_message']['message_id'] ?? 0) ?: null;
@@ -325,7 +327,7 @@ final class ScoreManager
      * admins) are excluded. The list is sorted by rate (descending).
      *
      * @param array<int, int> $excludeIds
-     * @return array{window:int, active_min:int, users: array<int, array{user_id:int, username:?string, msgs:int, rate:float}>}
+     * @return array{window:int, active_min:int, users: array<int, array{user_id:int, username:?string, name:?string, msgs:int, rate:float}>}
      */
     public static function activityStats(int $chatId, array $excludeIds = [], int $windowDays = 30, int $perDays = 5): array
     {
@@ -335,11 +337,11 @@ final class ScoreManager
         $m = DB::table('messages');
         $p = DB::table('participants');
         $rows = DB::fetchAll(
-            "SELECT m.user_id, p.username, COUNT(*) AS msgs
+            "SELECT m.user_id, p.username, p.name, COUNT(*) AS msgs
                FROM {$m} m
                LEFT JOIN {$p} p ON p.chat_id = m.chat_id AND p.user_id = m.user_id
               WHERE m.chat_id = ? AND m.sent_at > NOW() - INTERVAL ? DAY
-              GROUP BY m.user_id, p.username
+              GROUP BY m.user_id, p.username, p.name
              HAVING msgs >= ?
               ORDER BY msgs DESC",
             [$chatId, $windowDays, $activeMin]
@@ -356,7 +358,8 @@ final class ScoreManager
             $users[] = [
                 'user_id'  => $uid,
                 'username' => $r['username'] !== null ? (string) $r['username'] : null,
-                'msgs'     => $msgs,
+                'name'     => $r['name'] !== null ? (string) $r['name'] : null,
+                'msgs'   => $msgs,
                 'rate'     => $msgs / $windowDays,
             ];
         }

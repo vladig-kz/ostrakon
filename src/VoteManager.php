@@ -85,7 +85,7 @@ final class VoteManager
         }
 
         // --- Initiator eligibility ---
-        $initP = GroupManager::ensureParticipant($chatId, $initiatorId, $initiator['username'] ?? null);
+        $initP = GroupManager::ensureParticipant($chatId, $initiatorId, $initiator);
         if (!self::canParticipate($chatId, $initiatorId, $group)) {
             Logger::debug('VoteManager: initiator not eligible', ['chat_id' => $chatId, 'user' => $initiatorId]);
             self::deny($chatId, $group, $threadId);
@@ -93,7 +93,7 @@ final class VoteManager
         }
 
         // --- Target protection ---
-        $targetP = GroupManager::ensureParticipant($chatId, $targetId, $target['username'] ?? null);
+        $targetP = GroupManager::ensureParticipant($chatId, $targetId, $target);
         if ((int) ($targetP['is_protected'] ?? 0) === 1) {
             Logger::info('VoteManager: target is protected', ['chat_id' => $chatId, 'target' => $targetId]);
             self::deny($chatId, $group, $threadId);
@@ -257,7 +257,7 @@ final class VoteManager
         // (below). Eligibility (tenure / min_messages / join time) is NOT checked for admins.
         $isAdminVoter = GroupManager::isAdmin($chatId, $voterId);
 
-        $p = GroupManager::ensureParticipant($chatId, $voterId, $voter['username'] ?? null);
+        $p = GroupManager::ensureParticipant($chatId, $voterId, $voter);
         if (!$isAdminVoter && !self::canParticipate($chatId, $voterId, $group, (string) $vote['started_at'])) {
             self::answer($cbId, Lang::get('action_denied', $lang));
             return;
@@ -893,21 +893,21 @@ final class VoteManager
         ];
     }
 
-    /** Participant name by id from the DB: @username or "(unknown)". */
+    /** Participant name by id from the DB: @username → stored name → "(unknown)". */
     private static function nameById(int $chatId, int $userId, string $lang): string
     {
-        $u = DB::fetchColumn(
-            "SELECT username FROM " . DB::table('participants') . " WHERE chat_id = ? AND user_id = ?",
+        $row = DB::fetch(
+            "SELECT username, name FROM " . DB::table('participants') . " WHERE chat_id = ? AND user_id = ?",
             [$chatId, $userId]
         );
-        return ($u !== null && $u !== '') ? '@' . $u : Lang::get('unknown_user', $lang);
+        return self::storedLabel($row ?? [], $lang);
     }
 
     /** List of voters in a direction (for the final message). */
     private static function voterList(int $chatId, int $voteId, string $direction, string $lang): string
     {
         $rows = DB::fetchAll(
-            "SELECT p.username
+            "SELECT p.username, p.name
                FROM " . DB::table('vote_records') . " r
                LEFT JOIN " . DB::table('participants') . " p ON p.chat_id = ? AND p.user_id = r.voter_id
               WHERE r.vote_id = ? AND r.direction = ?",
@@ -915,9 +915,19 @@ final class VoteManager
         );
         $names = [];
         foreach ($rows as $row) {
-            $u = (string) ($row['username'] ?? '');
-            $names[] = $u !== '' ? '@' . $u : Lang::get('unknown_user', $lang);
+            $names[] = self::storedLabel($row, $lang);
         }
         return $names !== [] ? implode(', ', $names) : '—';
+    }
+
+    /** Label from a participants row: @username → stored name → "(unknown)". */
+    private static function storedLabel(array $row, string $lang): string
+    {
+        $u = (string) ($row['username'] ?? '');
+        if ($u !== '') {
+            return '@' . $u;
+        }
+        $n = (string) ($row['name'] ?? '');
+        return $n !== '' ? $n : Lang::get('unknown_user', $lang);
     }
 }

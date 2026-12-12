@@ -82,17 +82,23 @@ final class GroupManager
      *
      * @return array<string, mixed>
      */
-    public static function ensureParticipant(int $chatId, int $userId, ?string $username = null): array
+    public static function ensureParticipant(int $chatId, int $userId, ?array $user = null): array
     {
         $t = DB::table('participants');
 
+        $username = $user !== null ? ($user['username'] ?? null) : null;
+        $name     = $user !== null ? self::userFullName($user) : '';
+
         $row = DB::fetch(
-            "SELECT * FROM {$t} WHERE chat_id = ? AND user_id = ?",
+            "SELECT p.*, (SELECT g.store_names FROM " . DB::table('groups') . " g WHERE g.chat_id = p.chat_id) AS store_names_
+               FROM {$t} p WHERE p.chat_id = ? AND p.user_id = ?",
             [$chatId, $userId]
         );
         if ($row !== null) {
-            // Keep the stored username fresh: the row may have been created without one
-            // (panel actions) or the user may have changed it since.
+            $storeNames = (int) ($row['store_names_'] ?? 0) === 1;
+            unset($row['store_names_']);
+            // Keep the stored username (and name, if the group stores names) fresh: the row may
+            // have been created without them (panel actions) or the user may have changed them.
             if ($username !== null && $username !== '' && $username !== ($row['username'] ?? null)) {
                 DB::run(
                     "UPDATE {$t} SET username = ? WHERE chat_id = ? AND user_id = ?",
@@ -100,17 +106,25 @@ final class GroupManager
                 );
                 $row['username'] = $username;
             }
+            if ($storeNames && $name !== '' && $name !== ($row['name'] ?? null)) {
+                DB::run(
+                    "UPDATE {$t} SET name = ? WHERE chat_id = ? AND user_id = ?",
+                    [$name, $chatId, $userId]
+                );
+                $row['name'] = $name;
+            }
             return $row;
         }
 
-        self::ensureGroup($chatId); // make sure the group exists
+        $group = self::ensureGroup($chatId); // make sure the group exists
+        $storedName = ((int) ($group['store_names'] ?? 0) === 1 && $name !== '') ? $name : null;
 
         // Old-timer (present before the bot): joined_at far in the past → full tenure at once
         // ("always been here"). Members who join AFTER the bot get joined_at = NOW() (see onJoin).
         DB::run(
-            "INSERT IGNORE INTO {$t} (chat_id, user_id, username, joined_at, score, msg_count, is_protected)
-             VALUES (?, ?, ?, ?, 0, 0, 0)",
-            [$chatId, $userId, $username, self::ANCIENT_JOIN]
+            "INSERT IGNORE INTO {$t} (chat_id, user_id, username, name, joined_at, score, msg_count, is_protected)
+             VALUES (?, ?, ?, ?, ?, 0, 0, 0)",
+            [$chatId, $userId, $username, $storedName, self::ANCIENT_JOIN]
         );
         Logger::debug('GroupManager: old-timer participant lazily created', [
             'chat_id' => $chatId, 'user' => $userId, 'joined_at' => self::ANCIENT_JOIN,
@@ -159,12 +173,14 @@ final class GroupManager
         }
 
         // New member → joined_at = NOW(). If the row already exists — don't touch joined_at
-        // (tenure is preserved), only update the username.
+        // (tenure is preserved), only update the username (and the name, if the group stores names).
+        $name = (int) ($group['store_names'] ?? 0) === 1 ? self::userFullName($user) : '';
+        $name = $name !== '' ? $name : null;
         DB::run(
-            "INSERT INTO {$t} (chat_id, user_id, username, joined_at, score, msg_count, is_protected)
-             VALUES (?, ?, ?, NOW(), 0, 0, 0)
-             ON DUPLICATE KEY UPDATE username = VALUES(username)",
-            [$chatId, $userId, $username]
+            "INSERT INTO {$t} (chat_id, user_id, username, name, joined_at, score, msg_count, is_protected)
+             VALUES (?, ?, ?, ?, NOW(), 0, 0, 0)
+             ON DUPLICATE KEY UPDATE username = VALUES(username), name = COALESCE(VALUES(name), name)",
+            [$chatId, $userId, $username, $name]
         );
         Logger::debug('GroupManager: member joined', ['chat_id' => $chatId, 'user' => $userId]);
     }
@@ -181,15 +197,42 @@ final class GroupManager
         if ($userId === 0) {
             return;
         }
+        $t = DB::table('participants');
         $username = $user['username'] ?? null;
         if ($username !== null) {
-            $t = DB::table('participants');
             DB::run(
                 "UPDATE {$t} SET username = ? WHERE chat_id = ? AND user_id = ?",
                 [$username, $chatId, $userId]
             );
         }
+        $group = self::getGroup($chatId);
+        $name  = self::userFullName($user);
+        if ($group !== null && (int) ($group['store_names'] ?? 0) === 1 && $name !== '') {
+            DB::run(
+                "UPDATE {$t} SET name = ? WHERE chat_id = ? AND user_id = ?",
+                [$name, $chatId, $userId]
+            );
+        }
         Logger::debug('GroupManager: member left', ['chat_id' => $chatId, 'user' => $userId]);
+    }
+
+    /** The user's own Telegram name: first_name + ' ' + last_name, trimmed ('' if none). */
+    public static function userFullName(array $user): string
+    {
+        $name = trim(trim((string) ($user['first_name'] ?? '')) . ' ' . trim((string) ($user['last_name'] ?? '')));
+        return mb_substr($name, 0, 255);
+    }
+
+    /** store_names is off: erase the stored names of this group's members. */
+    public static function eraseNames(int $chatId): void
+    {
+        $n = DB::run(
+            "UPDATE " . DB::table('participants') . " SET name = NULL WHERE chat_id = ? AND name IS NOT NULL",
+            [$chatId]
+        )->rowCount();
+        if ($n > 0) {
+            Logger::info('GroupManager: stored names erased (store_names off)', ['chat_id' => $chatId, 'rows' => $n]);
+        }
     }
 
     /**
@@ -372,9 +415,11 @@ final class GroupManager
         // Keep the data (a re-add reuses settings/history; it's also exportable) but flag the
         // group inactive so we stop live-querying and listing it.
         self::setActive($chatId, false);
-        // Telemetry: a human kick/removal — but our OWN self-leave (onboardingCheckLeave → leaveChat)
-        // also surfaces here as a left event, so skip the duplicate if we just recorded bot_left.
-        if (!Telemetry::recordedRecently('bot_left', $chatId, 120)) {
+        // Telemetry: a human kick/removal — but our OWN leave (onboardingCheckLeave / hosterLeave →
+        // leaveChat) also surfaces here as a left event, so skip the duplicate if we just recorded
+        // bot_left / bot_left_operator.
+        if (!Telemetry::recordedRecently('bot_left', $chatId, 120)
+            && !Telemetry::recordedRecently('bot_left_operator', $chatId, 120)) {
             Telemetry::record('bot_removed', $chatId);
         }
         Logger::info('GroupManager: bot removed from group (kept, marked inactive)', ['chat_id' => $chatId]);
@@ -735,6 +780,26 @@ final class GroupManager
         return $out;
     }
 
+    /**
+     * The hoster made the bot leave a group (button on the operator page). Calls leaveChat; on
+     * success flags the group inactive — exactly like a kick: the data is kept (a re-add by the
+     * owner reuses settings/history). Telemetry gets its own event so this isn't counted as a kick
+     * (the resulting left→onBotRemoved event skips the duplicate, see onBotRemoved).
+     *
+     * @return string '' on success, otherwise Telegram's error description (state is left untouched)
+     */
+    public static function hosterLeave(int $chatId): string
+    {
+        if (Bot::call('leaveChat', ['chat_id' => $chatId]) !== true) {
+            return (string) (Bot::lastErrorDescription() ?? 'unknown error');
+        }
+        Telemetry::record('bot_left_operator', $chatId);
+        self::onboardingClear($chatId);
+        self::setActive($chatId, false);
+        Logger::info('GroupManager: bot made to leave by the hoster', ['chat_id' => $chatId]);
+        return '';
+    }
+
     // =====================================================================
     // Participant actions (by-id) — reused by the web panel.
     // =====================================================================
@@ -764,31 +829,36 @@ final class GroupManager
     /**
      * Resolve a "@username or numeric id" query to candidate participants of THIS group (the Bot
      * API can't look up a user by @username, so we match our own stored data). A numeric query is
-     * matched as a user_id; otherwise as a username (case-insensitive, leading @ ignored). Usually
-     * one match; more than one is possible if a username was reused across accounts over time.
+     * matched as a user_id; otherwise as a username (case-insensitive, leading @ ignored) or as a
+     * part of the stored name (only groups with store_names keep names). A username usually gives
+     * one match (more if it was reused across accounts over time); a name may give several.
      *
-     * @return array<int, array{user_id:int, username:string}>
+     * @return array<int, array{user_id:int, username:?string, name:?string}>
      */
     public static function findParticipantsByQuery(int $chatId, string $query): array
     {
-        $query = ltrim(trim($query), '@');
-        if ($query === '') {
+        $query = trim($query);
+        $uname = ltrim($query, '@');
+        if ($uname === '') {
             return [];
         }
         $t = DB::table('participants');
         // Telegram usernames must contain a letter, so an all-digit query is a user_id.
-        if (ctype_digit($query)) {
+        if (ctype_digit($uname)) {
             $rows = DB::fetchAll(
-                "SELECT user_id, username FROM {$t} WHERE chat_id = ? AND user_id = ?",
-                [$chatId, (int) $query]
+                "SELECT user_id, username, name FROM {$t} WHERE chat_id = ? AND user_id = ?",
+                [$chatId, (int) $uname]
             );
             if ($rows !== []) {
                 return $rows;
             }
         }
         return DB::fetchAll(
-            "SELECT user_id, username FROM {$t} WHERE chat_id = ? AND LOWER(username) = LOWER(?)",
-            [$chatId, $query]
+            "SELECT user_id, username, name FROM {$t}
+              WHERE chat_id = ? AND (LOWER(username) = LOWER(?) OR name LIKE ?)
+              ORDER BY username IS NULL, username, name
+              LIMIT 20",
+            [$chatId, $uname, '%' . $query . '%']
         );
     }
 
@@ -866,7 +936,7 @@ final class GroupManager
     }
 
     /**
-     * Participants list for the panel: search (username/id), sort, pagination.
+     * Participants list for the panel: search (username/name/id), sort, pagination.
      *
      * @return array{rows: array<int, array<string, mixed>>, total: int}
      */
@@ -885,16 +955,17 @@ final class GroupManager
         $t      = DB::table('participants');
         $where  = 'chat_id = ?';
         $params = [$chatId];
-        $search = ltrim($search, '@'); // usernames are stored without the leading @
-        if ($search !== '') {
-            $where   .= ' AND (username LIKE ? OR CAST(user_id AS CHAR) LIKE ?)';
+        $uname = ltrim($search, '@'); // usernames are stored without the leading @
+        if ($uname !== '') {
+            $where   .= ' AND (username LIKE ? OR name LIKE ? OR CAST(user_id AS CHAR) LIKE ?)';
+            $params[] = '%' . $uname . '%';
             $params[] = '%' . $search . '%';
-            $params[] = '%' . $search . '%';
+            $params[] = '%' . $uname . '%';
         }
 
         $total = (int) DB::fetchColumn("SELECT COUNT(*) FROM {$t} WHERE {$where}", $params);
         $rows  = DB::fetchAll(
-            "SELECT user_id, username, joined_at, score, msg_count, is_protected, banned_at, reentry_until, can_manage, is_elder
+            "SELECT user_id, username, name, joined_at, score, msg_count, is_protected, banned_at, reentry_until, can_manage, is_elder
                FROM {$t} WHERE {$where}
               ORDER BY {$orderBy}
               LIMIT {$perPage} OFFSET {$offset}",
@@ -963,12 +1034,13 @@ final class GroupManager
         }
         if ($search !== '') {
             $where .= ' AND (CAST(v.target_id AS CHAR) LIKE ? OR CAST(v.initiator_id AS CHAR) LIKE ?'
-                    . ' OR pt.username LIKE ? OR pi.username LIKE ? OR v.trigger_text LIKE ?)';
+                    . ' OR pt.username LIKE ? OR pi.username LIKE ? OR pt.name LIKE ? OR pi.name LIKE ?'
+                    . ' OR v.trigger_text LIKE ?)';
             $like = '%' . $search . '%';
-            // Usernames are stored without the leading @; the trigger text is matched as typed.
-            $name     = ltrim($search, '@');
-            $nameLike = '%' . ($name !== '' ? $name : $search) . '%';
-            array_push($params, $like, $like, $nameLike, $nameLike, $like);
+            // Usernames are stored without the leading @; names and the trigger text are matched as typed.
+            $uname     = ltrim($search, '@');
+            $unameLike = '%' . ($uname !== '' ? $uname : $search) . '%';
+            array_push($params, $like, $like, $unameLike, $unameLike, $like, $like, $like);
         }
 
         $total = (int) DB::fetchColumn("SELECT COUNT(*) {$joins} {$where}", $params);
@@ -977,6 +1049,7 @@ final class GroupManager
         $rows = DB::fetchAll(
             "SELECT v.id, v.target_id, v.initiator_id, v.status, v.started_at, v.finished_at, v.trigger_text,
                     pt.username AS target_username, pi.username AS initiator_username,
+                    pt.name AS target_name, pi.name AS initiator_name,
                     pt.banned_at AS target_banned,
                     (SELECT COALESCE(SUM(weight), 0) FROM {$vr} WHERE vote_id = v.id AND direction = 'for')     AS for_sum,
                     (SELECT COALESCE(SUM(weight), 0) FROM {$vr} WHERE vote_id = v.id AND direction = 'against') AS against_sum
@@ -1060,6 +1133,7 @@ final class GroupManager
             'delete_trigger_message' => ['type' => 'bool', 'section' => 'behavior'],
             'delete_spam_on_ban'     => ['type' => 'bool', 'section' => 'behavior'],
             'show_full_list'         => ['type' => 'bool', 'section' => 'behavior'],
+            'store_names'            => ['type' => 'bool', 'section' => 'behavior'],
             'reveal_delay_seconds'   => ['type' => 'int', 'section' => 'behavior', 'min' => 0],
             'cleanup_delay_seconds'  => ['type' => 'int', 'section' => 'behavior', 'min' => 0],
 
@@ -1143,6 +1217,9 @@ final class GroupManager
             $params
         );
         Logger::info('GroupManager: group settings updated', ['chat_id' => $chatId]);
+        if (!isset($input['store_names'])) {
+            self::eraseNames($chatId);
+        }
         return true;
     }
 

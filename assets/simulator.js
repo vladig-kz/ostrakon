@@ -56,7 +56,7 @@
             var ratio = (eq > 0) ? (1 - T / eq) : 0;
             var days = (ratio > 0) ? Math.ceil(-Math.log(ratio) / lam) : 0;
             var daysTxt = (isFinite(days) && days < 100000) ? days : (i18n.inf || '∞');
-            var nm = u.username ? '@' + esc(u.username) : esc(i18n.noUser || '');
+            var nm = u.username ? '@' + esc(u.username) : (u.name ? esc(u.name) : esc(i18n.noUser || ''));
             rows += '<tr><td><strong>' + nm + '</strong></td>'
                   + '<td>' + (Math.round(u.rate * 100) / 100) + '</td>'
                   + '<td>' + (Math.round(eq * 10) / 10) + '</td>'

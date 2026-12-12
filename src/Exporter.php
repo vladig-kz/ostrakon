@@ -33,7 +33,7 @@ final class Exporter
 
     /** Whitelisted, id-free column lists (import never trusts the file's surrogate ids). */
     private const PARTICIPANT_COLS = [
-        'chat_id', 'user_id', 'username', 'joined_at', 'score', 'score_at',
+        'chat_id', 'user_id', 'username', 'name', 'joined_at', 'score', 'score_at',
         'msg_count', 'is_protected', 'banned_at', 'reentry_until', 'can_manage',
         // Intentionally NOT transferred: is_elder (derived — recomputed from the imported
         // messages at the next score_recalc) and notify_* (personal opt-ins tied to a DM with
@@ -194,6 +194,12 @@ final class Exporter
         // anyone who isn't currently an admin of this group.
         self::sanitizeManagers($chatId);
 
+        // The imported settings may have store_names off — then no names may be kept.
+        $group = GroupManager::getGroup($chatId);
+        if ($group !== null && (int) ($group['store_names'] ?? 0) !== 1) {
+            GroupManager::eraseNames($chatId);
+        }
+
         // Recompute score + elder status/tags now (full mode) so imported elders show right
         // away, not only after the next daily score_recalc. Done after commit (it calls
         // Telegram for tags); silent — no elder notifications for the backfilled history.
@@ -268,7 +274,11 @@ final class Exporter
         $t    = DB::table('participants');
         $set  = [];
         foreach (self::PARTICIPANT_COLS as $c) {
-            if ($c !== 'chat_id' && $c !== 'user_id') {
+            if ($c === 'name') {
+                // A file without names (store_names off there, or an older export) mustn't wipe
+                // names already collected here.
+                $set[] = "name = COALESCE(VALUES(name), name)";
+            } elseif ($c !== 'chat_id' && $c !== 'user_id') {
                 $set[] = "{$c} = VALUES({$c})";
             }
         }

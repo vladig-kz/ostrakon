@@ -149,9 +149,17 @@ them before shutting the service down. The operator needs to know **nothing abou
 data is fetched server-side with the bot token, and this page has nothing to do with the Telegram
 login.
 
+You can also **make the bot leave** a selected active group: the “Leave the group” button under the
+admin list opens a confirmation page where you must type the group's name (pasting a copied name is
+fine, a bare “ok” is not; an untitled group is confirmed by its id). The bot calls `leaveChat` and
+the group is flagged disconnected; its data stays in the database, and only the group owner can bring
+the bot back by adding it again. The form is protected against submission from another site (a token
+derived from `SUPERADMIN_TOKEN`). In the statistics such an exit is counted separately (“Made to leave
+by the hoster”), not as a removal.
+
 A separate page (the **“📊 Statistics”** button at the top) shows a **statistics summary** (aggregate
 across all groups, not tied to any single one): last 7 days, last 30 days, and all time. For the bot — how often it was added,
-granted the ban right, removed, and how often it left on its own (added, nobody figured it out). For
+granted the ban right, removed, how often it left on its own (added, nobody figured it out), and how often you made it leave. For
 votes — how many were opened and how they ended: banned by "for" votes, declined by "against" votes,
 an admin decision (ban/decline/cancel), a manual Telegram ban, or a timeout. Counters and dates only
 — no names, no texts, no personal data. History is kept longer than operational data
@@ -169,6 +177,32 @@ the installer needs no token and instead shows a short form to create the login/
 `php install.php gentoken` prints the same values to paste. On CGI/FastCGI hosting, HTTP Basic Auth
 needs the `Authorization` header passed to PHP — the bundled `.htaccess` already does this
 (`CGIPassAuth On` is the Apache alternative).
+
+---
+
+## Shutting the service down
+
+If you stop running the bot, warn people first and do the technical steps afterwards. The order
+matters: panel login is verified against the bot token, so once the bot is deleted group owners can
+no longer sign in and download their data.
+
+1. **Warn the owners and admins.** The operator page shows whom to notify in each group. Ask the
+   owners to download their group's export on the **Migration** page beforehand (see “Migration between
+   instances” in [For group admins](for-admins.en.md)) — the owner does that, not you. Give a
+   reasonable deadline.
+2. **Make the bot leave the groups** with the “Leave the group” button on the operator page. The bot
+   writes nothing to the group when it leaves, so without step 1 people only notice the bot has gone.
+3. **Stop the updates.** Remove the webhook: open
+   `https://api.telegram.org/bot<BOT_TOKEN>/deleteWebhook` (the installer sets the webhook, but the
+   project has no command to remove it). Disable the worker cron job.
+4. **Delete the bot.** This cannot be done from the bot itself — only via @BotFather, from the bot
+   owner's account: `/deletebot`, then confirm. It is irreversible: the token stops working and the
+   `@username` usually can't be taken again. If you need the bot for something else and only want to
+   retire this installation, use `/revoke` instead — it issues a new token and the old one stops
+   working.
+5. **Remove the data.** Group data (including disconnected groups) stays in your database until you
+   delete it: erase the database and the files on the host, above all `config/bot.php` (the token)
+   and `logs/`. What exactly is stored is described in [Privacy](privacy.en.md).
 
 ---
 

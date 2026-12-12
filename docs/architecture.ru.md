@@ -57,7 +57,8 @@
 │   ├── 010_vote_thread/    # votes.thread_id (форум-топики: голосование в теме триггера)
 │   ├── 011_onboarding/     # состояние онбординга группы + users.has_dm; удаление pending_setup
 │   ├── 012_onboarding_pending/ # groups.onboarding_pending (отложенный онбординг супергрупп)
-│   └── 013_telemetry/      # таблица telemetry (обезличенные метрики оператора)
+│   ├── 013_telemetry/      # таблица telemetry (обезличенные метрики оператора)
+│   └── 014_store_names/    # participants.name + groups.store_names (хранение имён по выбору группы)
 └── logs/                   # app.log + lock-файл cron (веб-доступ запрещён)
 ```
 

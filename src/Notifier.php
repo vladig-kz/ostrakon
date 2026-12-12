@@ -190,13 +190,18 @@ final class Notifier
         return $t !== '' ? $t : ('#' . $chatId);
     }
 
-    /** "@username" if we have it, otherwise "id <N>". */
+    /** "@username" if we have it, otherwise the stored name with the id ("Name (id <N>)"), otherwise "id <N>". */
     private static function userLabel(int $chatId, int $userId): string
     {
-        $u = DB::fetchColumn(
-            "SELECT username FROM " . DB::table('participants') . " WHERE chat_id = ? AND user_id = ?",
+        $row = DB::fetch(
+            "SELECT username, name FROM " . DB::table('participants') . " WHERE chat_id = ? AND user_id = ?",
             [$chatId, $userId]
         );
-        return (is_string($u) && $u !== '') ? '@' . $u : ('id ' . $userId);
+        $u = (string) ($row['username'] ?? '');
+        $n = (string) ($row['name'] ?? '');
+        if ($u !== '') {
+            return '@' . $u;
+        }
+        return $n !== '' ? $n . ' (id ' . $userId . ')' : ('id ' . $userId);
     }
 }

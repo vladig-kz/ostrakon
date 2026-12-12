@@ -338,6 +338,13 @@ final class Panel
         }
         $sel     = (int) ($_GET['g'] ?? 0);
         $current = ($sel !== 0 && isset($known[$sel])) ? $known[$sel] : null;
+
+        // Make the bot leave the selected group: a confirmation page (GET) + the action (POST).
+        if (($_GET['view'] ?? '') === 'leave') {
+            self::superadminLeave($current);
+            return;
+        }
+
         $members = $current !== null ? self::hosterGroupMembers($sel) : [];
 
         self::render('superadmin', [
@@ -345,7 +352,65 @@ final class Panel
             'groups'  => $groups,
             'current' => $current,
             'members' => $members,
+            'left'    => ($_GET['left'] ?? '') === '1',
         ]);
+    }
+
+    /**
+     * "Leave the group" for the hoster: GET shows a confirmation page, where the operator must TYPE
+     * the group's name (paste is fine, a bare "ok" is not — no autopilot for an irreversible step);
+     * POST checks the CSRF token (Basic Auth is sent by the browser automatically, so a foreign page
+     * could otherwise submit it) and the typed name, then makes the bot leave. Active groups only.
+     *
+     * @param array{chat_id:int, title:?string, is_active:int, last_activity:string}|null $g
+     */
+    private static function superadminLeave(?array $g): void
+    {
+        $superUrl = self::baseUrl() . '/' . rawurlencode(trim((string) Config::value('bot', 'SUPERADMIN_PATH', ''), '/'));
+        if ($g === null || (int) $g['is_active'] !== 1) {
+            self::redirect($superUrl);
+            return;
+        }
+        $lng      = self::lang();
+        $chatId   = $g['chat_id'];
+        $csrf     = self::leaveToken($chatId);
+        // What must be typed: the group's title; an untitled group is confirmed by its id.
+        $expected = trim((string) ($g['title'] ?? ''));
+        if ($expected === '') {
+            $expected = (string) $chatId;
+        }
+
+        $error = '';
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+            if (!hash_equals($csrf, (string) ($_POST['csrf'] ?? ''))) {
+                self::error(403, Lang::get('panel_leave_csrf', $lng));
+                return;
+            }
+            if (trim((string) ($_POST['confirm'] ?? '')) !== $expected) {
+                $error = Lang::get('panel_leave_mismatch', $lng);
+            } else {
+                $err = GroupManager::hosterLeave($chatId);
+                if ($err === '') {
+                    self::redirect($superUrl . '?g=' . $chatId . '&left=1');
+                    return;
+                }
+                $error = Lang::get('panel_leave_failed', $lng, ['error' => $err]);
+            }
+        }
+
+        self::render('superadmin_leave', [
+            'title'    => Lang::get('panel_leave_title', $lng),
+            'group'    => $g,
+            'expected' => $expected,
+            'csrf'     => $csrf,
+            'error'    => $error,
+        ]);
+    }
+
+    /** CSRF token of the operator's "leave" form: stateless HMAC of the group id under SUPERADMIN_TOKEN. */
+    private static function leaveToken(int $chatId): string
+    {
+        return hash_hmac('sha256', 'leave:' . $chatId, (string) Config::value('bot', 'SUPERADMIN_TOKEN', ''));
     }
 
     /**
@@ -689,7 +754,8 @@ final class Panel
         $candidates = GroupManager::findParticipantsByQuery($chatId, $query);
         foreach ($candidates as &$c) {
             $c['user_id'] = (int) $c['user_id'];
-            $c['name']    = self::liveName($chatId, (int) $c['user_id']);
+            $live         = self::liveName($chatId, (int) $c['user_id']);
+            $c['name']    = $live !== '' ? $live : (string) ($c['name'] ?? ''); // fallback: the stored name (store_names)
         }
         unset($c);
 
@@ -704,12 +770,12 @@ final class Panel
         ]);
     }
 
-    /** Live display name (first + last) for a user via getChatMember — for display only, never stored. '' if unavailable. */
+    /** Live display name (first + last) for a user via getChatMember — for display only, not stored here. '' if unavailable. */
     private static function liveName(int $chatId, int $userId): string
     {
         $m = Bot::call('getChatMember', ['chat_id' => $chatId, 'user_id' => $userId], true);
         if (is_array($m) && isset($m['user'])) {
-            $name = trim((string) ($m['user']['first_name'] ?? '') . ' ' . (string) ($m['user']['last_name'] ?? ''));
+            $name = GroupManager::userFullName((array) $m['user']);
             if ($name !== '') {
                 return $name;
             }
@@ -743,7 +809,7 @@ final class Panel
                         'status' => (string) ($a['status'] ?? ''),
                         'title'  => (string) ($a['custom_title'] ?? ''),
                     ];
-                    GroupManager::ensureParticipant($chatId, $uid, $a['user']['username'] ?? null);
+                    GroupManager::ensureParticipant($chatId, $uid, (array) $a['user']);
                 }
             }
         }

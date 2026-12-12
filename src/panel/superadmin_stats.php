@@ -19,6 +19,7 @@ $statSections = [
         'bot_admin_granted' => 'stat_bot_admin_granted',
         'bot_removed'       => 'stat_bot_removed',
         'bot_left'          => 'stat_bot_left',
+        'bot_left_operator' => 'stat_bot_left_operator',
     ],
     'panel_stats_votes' => [
         'vote_created'         => 'stat_vote_created',

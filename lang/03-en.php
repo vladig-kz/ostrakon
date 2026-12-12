@@ -53,7 +53,7 @@ return [
     'panel_privacy'     => 'Privacy',
     'privacy_body'      =>
         "Ostrakon is open-source software. This bot is run by whoever installed it (the operator). The operator — not the authors of the software — is responsible for the data described here.\n\n" .
-        "What is stored, per group: your Telegram user ID, your @username if you have one, and the time you joined. In full mode the bot also stores message METADATA — who sent a message, when, and which message it replied to — but NEVER the text or media of your messages. It also records ban votes: who started a vote, who the target was, and how each participant voted, and it keeps a suspect marker for anyone put to a vote.\n\n" .
+        "What is stored, per group: your Telegram user ID, your @username if you have one, and the time you joined. If the group's admins have turned on storing names, the name you set in Telegram (first and last name) is stored too; turning that setting off erases the names. In full mode the bot also stores message METADATA — who sent a message, when, and which message it replied to — but NEVER the text or media of your messages. It also records ban votes: who started a vote, who the target was, and how each participant voted, and it keeps a suspect marker for anyone put to a vote.\n\n" .
         "Why: this data is used only to run the ban voting — to check who may vote (time in the group and, in full mode, activity), to weigh votes (the elder status), to prevent abuse, and to show admins a history.\n\n" .
         "How long: message metadata is deleted automatically after roughly halflife x4 days; votes and history after the configured retention period (365 days by default). The operator can change these periods.\n\n" .
         "Sharing: your data stays on the operator's server. It is not sold. A group's admins can export the group's data to move it to another instance of the bot.\n\n" .
@@ -121,7 +121,7 @@ return [
     'panel_participants'     => 'Participants',
     'panel_open_participants'=> '👥 Participants',
     'panel_back_to_group'    => '← Back to group',
-    'panel_search'           => 'Search by @username or id',
+    'panel_search'           => 'Search by @username, name or id',
     'panel_col_user'         => 'Member',
     'panel_col_joined'       => 'Member since',
     'panel_col_score'        => 'Score',
@@ -169,6 +169,15 @@ return [
     'panel_hoster_inactive'  => 'disconnected',
     'panel_hoster_no_groups' => 'No groups yet.',
     'panel_hoster_no_members'=> 'Roster unavailable: the bot is not a member of this group.',
+    'panel_leave_btn'        => 'Leave the group',
+    'panel_leave_title'      => 'Make the bot leave a group',
+    'panel_leave_warn'       => 'The bot will leave the group and stop working there: voting and message accounting will stop. The group\'s data stays in the database, but only the group owner can bring the bot back, by adding it again.',
+    'panel_leave_prompt'     => 'Type the name of the group the bot must leave (pasting a copied name is fine):',
+    'panel_leave_cancel'     => 'Cancel',
+    'panel_leave_mismatch'   => 'The name does not match. The bot stayed in the group.',
+    'panel_leave_failed'     => 'Telegram did not perform the exit: {error}',
+    'panel_leave_csrf'       => 'The form has expired or was submitted from another site. Open the leave page again.',
+    'panel_leave_done'       => 'The bot has left the group.',
 
     // Hoster (operator) statistics / telemetry
     'panel_stats'            => 'Statistics',
@@ -185,6 +194,7 @@ return [
     'stat_bot_admin_granted' => 'Granted the ban right',
     'stat_bot_removed'       => 'Removed from a group',
     'stat_bot_left'          => 'Left on its own (not understood)',
+    'stat_bot_left_operator' => 'Made to leave by the hoster',
     'stat_vote_created'      => 'Votes opened',
     'stat_vote_banned_vote'  => 'Banned by “for” votes',
     'stat_vote_declined_vote'=> 'Declined by “against” votes',
@@ -237,6 +247,7 @@ return [
     'set_delete_trigger_message'=> 'Delete the bot activation message',
     'set_delete_spam_on_ban'    => 'Delete the spam message on a ban',
     'set_show_full_list'        => 'Show the list of voters in the result',
+    'set_store_names'           => 'Store members’ names',
     'set_reveal_delay_seconds'  => 'Delay before showing the result, sec',
     'set_cleanup_delay_seconds' => 'Delete service messages after, sec',
     'set_lang'                  => 'Bot language in the group',
@@ -262,6 +273,7 @@ return [
     'set_delete_trigger_message_hint'=> 'Remove from the chat the reply-with-mention message that started the vote.',
     'set_reveal_delay_seconds_hint'  => 'A short pause before publishing the final list of voters.',
     'set_cleanup_delay_seconds_hint' => 'How long before the bot’s service messages are cleared from the chat.',
+    'set_store_names_hint'           => 'Remember the name each member set in Telegram — to recognise people without a @username and to search by name. Names fill in gradually, as members write or vote. Turning this off erases all stored names of this group.',
 
     // About page (public, for visitors who haven't signed in yet)
     'panel_about'       => 'About',
@@ -304,7 +316,7 @@ return [
     // Vote journal
     'panel_journal'         => 'Vote journal',
     'panel_open_journal'    => '🗳 Journal',
-    'panel_jsearch'         => 'Search by @username, id or text',
+    'panel_jsearch'         => 'Search by @username, name, id or text',
     'panel_jstatus_all'     => 'All statuses',
     'panel_jempty'          => 'No votes found.',
     'panel_jcol_target'     => 'Target',
@@ -325,8 +337,8 @@ return [
     'panel_open_migration'    => '🔄 Migration',
     'panel_open_erase'        => '🧹 Erase a user’s data',
     'panel_erase_title'       => 'Erase a user’s data',
-    'panel_erase_intro'       => 'Enter a @username or numeric ID. The user is looked up in THIS group’s stored data (Telegram can’t resolve a @username on its own); the display name is fetched live from Telegram only to confirm and is not stored. Deletion is permanent.',
-    'panel_erase_placeholder'  => '@username or numeric id',
+    'panel_erase_intro'       => 'Enter a @username, numeric ID or name. The user is looked up in THIS group’s stored data (Telegram can’t resolve a @username on its own); a name search finds only members whose name is stored, which requires storing names to be on in the group settings. To confirm, the name is fetched live from Telegram. Deletion is permanent.',
+    'panel_erase_placeholder'  => '@username, name or numeric id',
     'panel_erase_find'        => 'Find',
     'panel_erase_none'        => 'No stored data found for “{q}” in this group.',
     'panel_erase_multi'       => 'More than one match — pick the right person:',

@@ -37,7 +37,8 @@
     }
 
     function userCell(r) {
-        var main = r.username ? '@' + esc(r.username) : esc(i18n.noUsername || '');
+        var main = r.username ? '@' + esc(r.username) : (r.name ? esc(r.name) : esc(i18n.noUsername || ''));
+        var sub  = (r.username && r.name ? esc(r.name) + ' · ' : '') + 'id ' + esc(r.user_id);
         var badge = '';
         if (Number(r.is_owner) === 1) {
             badge = ' <span class="tag is-warning is-light">' + esc(i18n.owner || 'owner') + '</span>';
@@ -50,7 +51,7 @@
         var mgr = (Number(r.is_admin) === 1 && Number(r.can_manage) === 1)
             ? ' <span class="tag is-success is-light">' + esc(i18n.managerBadge || 'manager') + '</span>'
             : '';
-        return '<strong>' + main + '</strong>' + badge + mgr + title + '<br><span class="is-size-7 has-text-grey">id ' + esc(r.user_id) + '</span>';
+        return '<strong>' + main + '</strong>' + badge + mgr + title + '<br><span class="is-size-7 has-text-grey">' + sub + '</span>';
     }
 
     function statusCell(r) {

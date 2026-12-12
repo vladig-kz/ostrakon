@@ -57,7 +57,8 @@ in [For the bot's host](for-hosters.en.md). For an overview, see the [README](..
 │   ├── 010_vote_thread/    # votes.thread_id (forum topics: the vote posts in the trigger's topic)
 │   ├── 011_onboarding/     # group onboarding state + users.has_dm; drops pending_setup
 │   ├── 012_onboarding_pending/ # groups.onboarding_pending (deferred supergroup onboarding)
-│   └── 013_telemetry/      # telemetry table (anonymous operator metrics)
+│   ├── 013_telemetry/      # telemetry table (anonymous operator metrics)
+│   └── 014_store_names/    # participants.name + groups.store_names (opt-in name storage per group)
 └── logs/                   # app.log + cron lock file (web access denied)
 ```
 

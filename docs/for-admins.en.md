@@ -98,8 +98,8 @@ bot token). No passwords are entered or stored anywhere. Sections:
 - **Journal** — vote history with a status filter and search.
 - **Simulator** (full mode, **owner or a manager**) — from the group's real activity, picks the
   `elder_threshold` at which a target share of active members become elders within a chosen horizon.
-- **Erase a participant's data** (**owner or a manager**) — find a participant by `@username` or id
-  and delete all of their data in this group. See also [Privacy](privacy.en.md).
+- **Erase a participant's data** (**owner or a manager**) — find a participant by `@username`, id
+  or name (if names are stored) and delete all of their data in this group. See also [Privacy](privacy.en.md).
 - **Migration** (**owner only**) — export the whole group to a JSON file and import it into the same
   group on another instance. See "Migration between instances" below.
 

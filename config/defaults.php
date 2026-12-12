@@ -16,7 +16,7 @@
 
 return [
 
-    'schema_version' => 5,
+    'schema_version' => 6,
 
     // -----------------------------------------------------------------
     // Default group settings (→ copied into the `groups` table)
@@ -46,6 +46,7 @@ return [
         'delete_trigger_message'  => true,       // delete the bot activation message immediately
         'delete_spam_on_ban'      => true,       // delete the spam (trigger) message on a successful ban
         'admin_instant_ban'       => false,      // admin initiation: false=put to a vote (default), true=ban instantly
+        'store_names'             => false,      // store members' Telegram display names (off = privacy first; turning off erases them)
         'lang'                    => 'ru',       // ru | en | de | kk
     ],
 

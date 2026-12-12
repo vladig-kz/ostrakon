@@ -8,6 +8,7 @@
  * @var array<int, array{chat_id:int, title:?string, is_active:int, last_activity:string}> $groups
  * @var array{chat_id:int, title:?string, is_active:int, last_activity:string}|null         $current
  * @var array<int, array{user_id:int, username:string, name:string, status:string, title:string}> $members
+ * @var bool                                                                                      $left    the bot has just left the selected group (show a notice)
  */
 $lng  = Panel::lang();
 $base = Panel::baseUrl();
@@ -35,6 +36,10 @@ $superUrl = $base . '/' . rawurlencode(trim((string) Config::value('bot', 'SUPER
         </div>
     </div>
 </div>
+
+<?php if ($left): ?>
+    <div class="notification is-success is-light"><?= htmlspecialchars(Lang::get('panel_leave_done', $lng)) ?></div>
+<?php endif; ?>
 
 <div class="columns">
     <!-- Left: groups -->
@@ -130,6 +135,11 @@ $superUrl = $base . '/' . rawurlencode(trim((string) Config::value('bot', 'SUPER
                         </tbody>
                     </table>
                 </div>
+            <?php endif; ?>
+
+            <?php if ($current !== null && (int) $current['is_active'] === 1): ?>
+                <hr>
+                <a class="button is-danger is-light" href="<?= htmlspecialchars($superUrl . '?view=leave&g=' . $current['chat_id']) ?>"><?= htmlspecialchars(Lang::get('panel_leave_btn', $lng)) ?></a>
             <?php endif; ?>
         </div>
     </div>
